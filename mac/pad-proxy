@@ -1,0 +1,18 @@
+#!/bin/zsh
+# ssh ProxyCommand for "Host pad" (HiSH on the Huawei Pad).
+# HiSH is behind NAT and dials back (hish-dial inside HiSH). Tell it where we are:
+# write this Mac's current LAN IP into HiSH's shared folder over hdc (USB), then
+# wait for its connection on port 2201 with Apple's nc (allowed by the firewall).
+hdc=${commands[hdc]:-$HOME/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc}
+[[ -x $hdc ]] || hdc=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc
+iface=$(route -n get default 2>/dev/null | awk '/interface:/{print $2}')
+ip=$(ipconfig getifaddr "$iface" 2>/dev/null)
+if [[ -n $ip && -x $hdc ]]; then
+  tmp=$(mktemp) && print -r -- "$ip" > "$tmp"
+  "$hdc" file send "$tmp" /storage/media/100/local/files/Docs/Download/app.hackeris.hish/.mac-ip >/dev/null 2>&1 \
+    || print -u2 "pad-proxy: hdc could not update the Mac IP ($ip); using the one HiSH already has"
+  rm -f "$tmp"
+  # HiSH not running: open it; its login shell starts sshd and hish-dial.
+  "$hdc" shell 'ps -A | grep -q hackeris.hish || aa start -b app.hackeris.hish -a EntryAbility' >/dev/null 2>&1
+fi
+exec /usr/bin/nc -l 2201

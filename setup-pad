@@ -1,0 +1,88 @@
+#!/bin/zsh
+# One command on the Mac (Pad on USB, HiSH installed): sets up or refreshes HiSH on the Pad.
+#  1. Mac side: links mac/pad-proxy into ~/.local/bin and adds "Host pad" to ~/.ssh/config.
+#  2. Bundles hish/ with what never goes in git, taken fresh from this Mac: the ssh public keys,
+#     a mihomo config built from Clash Verge's proxies, the agy login token (Keychain), and the
+#     pinned mihomo binary + Clash Verge's geo files.
+#  3. Sends it to HiSH's shared folder over hdc, types the install command into HiSH, waits,
+#     then restarts HiSH so the new login scripts (tmux on open) take effect.
+set -euo pipefail
+repo=${0:A:h}
+hdc=${commands[hdc]:-$HOME/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc}
+[[ -x $hdc ]] || hdc=/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/toolchains/hdc
+shared=/storage/media/100/local/files/Docs/Download/app.hackeris.hish
+verge="$HOME/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev"
+mihomo_version=v1.19.33
+mihomo_gz_sha256=ba408b317080ee265c46cb923a50018c1b82cbd708551cdd46a1e3e307396187
+cache=$HOME/.cache/hish-setup
+step() { print -P "\n%B== $*%b"; }
+
+[[ -n $("$hdc" list targets 2>/dev/null | grep -v Empty) ]] || { print -u2 "No Pad on hdc: plug in USB and allow debugging."; exit 1; }
+
+step "Mac: pad-proxy and ssh config"
+mkdir -p ~/.local/bin
+ln -sf "$repo/mac/pad-proxy" ~/.local/bin/pad-proxy
+if ! grep -q '^Host pad$' ~/.ssh/config 2>/dev/null; then
+  cat >> ~/.ssh/config <<'EOF'
+
+# HiSH (Alpine) on the Huawei Pad; see ~/.local/bin/pad-proxy (hish-setup)
+Host pad
+  HostName hish
+  User root
+  ProxyCommand ~/.local/bin/pad-proxy
+  HostKeyAlias hish-pad
+EOF
+fi
+
+step "bundle"
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/hish-setup/secrets" "$cache"; chmod 700 "$work/hish-setup/secrets"
+cp -R "$repo/hish" "$work/hish-setup/"
+s=$work/hish-setup/secrets
+{ ssh-add -L 2>/dev/null || true; cat ~/.ssh/*.pub 2>/dev/null || true; } | grep -E '^(ssh|ecdsa)-' | sort -u > "$s/authorized_keys"
+[[ -s $s/authorized_keys ]] || { print -u2 "No ssh public key found (ssh-add -L, ~/.ssh/*.pub)."; exit 1; }
+"$repo/mac/gen-mihomo-config" > "$s/mihomo-config.yaml"
+cp "$verge/Country.mmdb" "$verge/geosite.dat" "$s/"
+tok=$(security find-generic-password -s gemini -a antigravity -w)   # agy's login on this Mac
+print -rn -- "${tok#go-keyring-base64:}" | base64 -d > "$s/agy-token.json"
+gz=$cache/mihomo-linux-arm64-$mihomo_version.gz
+[[ -f $gz ]] || curl -fL --progress-bar -o "$gz" "https://github.com/MetaCubeX/mihomo/releases/download/$mihomo_version/mihomo-linux-arm64-$mihomo_version.gz"
+print -r -- "$mihomo_gz_sha256  $gz" | shasum -a 256 -c --status || { print -u2 "mihomo checksum mismatch: $gz"; rm -f "$gz"; exit 1; }
+cp "$gz" "$s/mihomo.gz"
+COPYFILE_DISABLE=1 tar -C "$work" -cf "$work/hish-setup.tar" hish-setup
+
+step "send to the Pad"
+"$hdc" file send "$work/hish-setup.tar" "$shared/hish-setup.tar" | tail -1
+run='tar -xf /mnt/shared/hish-setup.tar -C /tmp && sh /tmp/hish-setup/hish/install.sh'
+
+# Already set up (ssh answers): run it over ssh and leave the screen alone; whatever is open there
+# (tmux, agy) keeps running, and HiSH is not restarted.
+if timeout 20 ssh -o BatchMode=yes pad true 2>/dev/null; then
+  step "run install.sh over ssh"
+  ssh pad "$run"
+  print "Done. New login shells pick up the changes."
+  exit 0
+fi
+
+# Fresh HiSH (no sshd yet): its terminal is a plain shell, so type the command there.
+step "run install.sh in HiSH's terminal (fresh HiSH, no ssh yet)"
+print -rn -- "sent" > "$work/status"; "$hdc" file send "$work/status" "$shared/hish-setup.status" >/dev/null
+"$hdc" shell "power-shell wakeup; aa start -b app.hackeris.hish -a EntryAbility" >/dev/null
+sleep 3
+"$hdc" shell "uitest uiInput click 800 600" >/dev/null   # focus the terminal
+"$hdc" shell "uitest uiInput text '$run'" >/dev/null
+"$hdc" shell "uitest uiInput keyEvent 2054" >/dev/null   # Enter
+
+for i in {1..120}; do   # up to 10 minutes; the agy download dominates
+  sleep 5
+  "$hdc" file recv "$shared/hish-setup.status" "$work/status" >/dev/null 2>&1 || continue
+  st=$(<"$work/status")
+  [[ $st == exit* ]] && break
+  (( i % 6 == 0 )) && print "  still running ($((i * 5))s)"
+done
+print "HiSH install: ${st:-no status}"
+[[ ${st:-} == "exit 0" ]] || { print -u2 "install.sh failed: look at the HiSH screen."; exit 1; }
+
+step "restart HiSH (first install: its login scripts take effect)"
+"$hdc" shell "aa force-stop app.hackeris.hish; aa start -b app.hackeris.hish -a EntryAbility" >/dev/null
+print "Done. Try: ssh pad"

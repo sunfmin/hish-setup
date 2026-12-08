@@ -1,0 +1,11 @@
+#!/bin/sh
+# Dial the Mac so it can ssh in: HiSH sits behind slirp NAT, so the Mac cannot
+# connect to us. The Mac writes its LAN IP to /mnt/shared/.mac-ip (hdc file send)
+# each time it runs "ssh pad", and listens on port 2201 for this connection.
+exec 9>/run/hish-dial.lock
+flock -n 9 || exit 0
+while :; do
+    ip=$(cat /mnt/shared/.mac-ip 2>/dev/null)
+    [ -n "$ip" ] && socat TCP:"$ip":2201,connect-timeout=2 TCP:127.0.0.1:2222 2>/dev/null
+    sleep 1
+done

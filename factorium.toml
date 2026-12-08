@@ -1,0 +1,6 @@
+# How factorium gates this repo. No [cut]: nothing is released; ./setup-pad installs from the checkout.
+[gate]
+fast = "./gate.sh"
+fast_limit = 120
+slow = "./gate.sh"
+slow_limit = 120
