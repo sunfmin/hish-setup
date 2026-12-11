@@ -29,8 +29,8 @@ while read -r key; do
   [ -n "$key" ] && ! grep -qxF "$key" /root/.ssh/authorized_keys && echo "$key" >> /root/.ssh/authorized_keys
 done < "$secrets/authorized_keys"
 
-step "tmux: base config plus generated touch buttons"
-{ cat "$here/tmux.base.conf"; python3 -I "$here/gen-tmux-touch.py"; } > /root/.tmux.conf
+step "tmux config"
+cp "$here/tmux.conf" /root/.tmux.conf
 
 step "mihomo (proxy on 127.0.0.1:7890)"
 mkdir -p /etc/mihomo && chmod 700 /etc/mihomo

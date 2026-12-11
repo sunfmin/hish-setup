@@ -12,7 +12,7 @@ ssh pad          # afterwards, from the Mac
 - **ssh from the Mac** (`ssh pad`). HiSH sits behind NAT, so `hish-dial` dials the Mac's port 2201 and `mac/pad-proxy` (the `ProxyCommand`) tells it the Mac's IP over hdc. One session at a time.
 - **mihomo** on `127.0.0.1:7890` with this Mac's Clash Verge nodes; login shells export `http(s)_proxy`.
 - **agy** (Antigravity CLI), logged in as this Mac's agy user. The official musl build dies with SIGILL here (no LRCPC in HiSH's CPU), so `hish/agy-patch-lrcpc.py` rewrites its `ldapr` to `ldar`; auto-update is off, since an update would bring the crash back. Rerun `./setup-pad` to move to a newer agy.
-- **tmux on open**, with touch buttons on the status bar (HiSH's key row can't be customized): tmux actions, Ctrl keys and symbols, agy keys (mode, interrupt, details) and commands, common shell commands. Edit `hish/gen-tmux-touch.py` to change them. `` ` `` is a second prefix.
+- **tmux on open** (`hish/tmux.conf`): mouse on, 50,000 lines of history, `` ` `` as a second prefix. Ctrl, Esc, arrows and the like come from a separate on-screen keyboard (HarmonyOS input method), not from tmux.
 
 ## Secrets
 
